@@ -1,0 +1,35 @@
+qwengine for RTX 3090 (sm_86) - Windows run notes
+================================================
+
+What this is:
+  qwengine-serve.exe built on GitHub Actions (windows-2022, sm_86).
+  No model is included in this artifact. Download the model first.
+
+1. Stop Strata first
+  qwengine and Strata cannot share the 24 GB VRAM.
+  Stop Strata (Ctrl+C in its window) before starting qwengine.
+
+2. Download the model (46.1 GB + 0.8 GB, needs ~60 GB free)
+  From a command prompt with huggingface-cli installed:
+    hf download satellitedown/Qwen4-35B-A3B-NVFP4-Abliterated --local-dir C:\models\Qwen4-35B-A3B-NVFP4-Abliterated
+    hf download incoai/Qwen4-35B-A3B-DFlash2 --local-dir C:\models\Qwen4-35B-A3B-NVFP4-Abliterated\dflash2
+  Model id served: qwen4-35b-a3b
+  Max context in qwengine: 256K (not 512K like Strata).
+  Default context on a 24 GB card is 64K; use --ctx 262144 for 256K.
+
+3. Run it (local test first)
+  Put qwengine-serve.exe and the three CUDA DLLs in the same folder.
+    qwengine-serve.exe --model-dir C:\models\Qwen4-35B-A3B-NVFP4-Abliterated --dflash-dir C:\models\Qwen4-35B-A3B-NVFP4-Abliterated\dflash2 --ctx 262144 --port 8004
+  Test:
+    curl http://127.0.0.1:8004/v1/models
+
+4. OpenCode / LAN (only after the local test passes)
+  Re-run with --host 0.0.0.0 --port 8004, allow TCP 8004 through
+  Windows Firewall, and add a new OpenAI-compatible provider in
+  OpenCode pointing at http://192.168.0.116:8004/v1
+  (replace 192.168.0.116 with your PC's LAN IP if it changed).
+  Vision is NOT confirmed in qwengine - expect text only, unlike Strata.
+
+5. Go back to Strata
+  Stop qwengine (Ctrl+C), then start Strata again as normal.
+  Do not run both at once.
