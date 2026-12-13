@@ -1,0 +1,90 @@
+name: build-qwengine-windows
+
+# Builds satellitedown/qwengine on a GitHub Windows runner
+# for RTX 3090 (sm_86). No model files are downloaded here.
+# Trigger: push to main (workflow file change) or manual Run workflow.
+# Output: artifact "qwengine-windows-sm86" (qwengine-serve.exe + DLLs).
+#
+# Notes, read before rerunning:
+# - GitHub runners have no GPU, so build.bat must be given the
+#   arch explicitly (86). Without it, nvidia-smi fails and
+#   build.bat defaults to 120a (RTX 5090).
+# - Do NOT add a Jimver cuda-toolkit step. qwengine brings its
+#   own private CUDA 13.4 via scripts/windows/setup-toolchain.ps1
+#   (pip wheels into .toolchain\, nothing installed system-wide).
+# - The model (46.1 GB NVFP4 + 0.8 GB DFlash2) is NOT downloaded
+#   in this workflow. Download it on the PC after the build,
+#   see RUN-windows.txt in the artifact.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-qwengine-sm86.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 360
+    steps:
+      - name: Checkout build repo
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Show tool versions
+        run: |
+          python --version
+          cmake --version
+          ninja --version
+
+      - name: Clone qwengine
+        run: git clone --depth 1 https://github.com/satellitedown/qwengine.git upstream
+
+      - name: Record upstream commit
+        run: git -C upstream rev-parse HEAD
+
+      - name: Setup private CUDA toolchain
+        working-directory: upstream
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File scripts\windows\setup-toolchain.ps1
+
+      - name: Build qwengine for sm_86
+        working-directory: upstream
+        shell: cmd
+        run: scripts\windows\build.bat 86
+
+      - name: List built files
+        shell: pwsh
+        run: Get-ChildItem upstream\build\apps | Format-Table Name, Length -AutoSize | Out-String -Width 200 | Write-Host
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not (Test-Path upstream\build\apps\qwengine-serve.exe)) { throw 'qwengine-serve.exe not found after build' }
+          New-Item -ItemType Directory -Force -Path qwengine-windows-sm86 | Out-Null
+          Copy-Item upstream\build\apps\qwengine-serve.exe qwengine-windows-sm86\
+          if (Test-Path upstream\build\apps\qwengine.exe) { Copy-Item upstream\build\apps\qwengine.exe qwengine-windows-sm86\ }
+          if (Test-Path upstream\build\apps\qwengine-bench.exe) { Copy-Item upstream\build\apps\qwengine-bench.exe qwengine-windows-sm86\ }
+          Copy-Item upstream\build\apps\*.dll qwengine-windows-sm86\ -ErrorAction SilentlyContinue
+          Copy-Item upstream\README.md qwengine-windows-sm86\README-upstream.md
+          Copy-Item upstream\runtime-manifest.json qwengine-windows-sm86\runtime-manifest.json
+          Copy-Item RUN-windows.txt qwengine-windows-sm86\RUN-windows.txt
+          git -C upstream rev-parse HEAD | Out-File -Encoding ascii qwengine-windows-sm86\UPSTREAM-COMMIT.txt
+          Get-ChildItem qwengine-windows-sm86 -Recurse | Format-Table FullName, Length -AutoSize | Out-String -Width 200 | Write-Host
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: qwengine-windows-sm86
+          path: qwengine-windows-sm86
+          retention-days: 30
+          if-no-files-found: error
